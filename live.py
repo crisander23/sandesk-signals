@@ -5,6 +5,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from urllib.parse import urlencode
 
 from markets import HOUR, MAX_SPREAD, MIN_SCORE, QUOTE_AGE, WS, analyze, bars, levels, now, request_data, universe
 from screens import Board
@@ -271,3 +272,20 @@ def spreads(sim):
         except Exception as e:
             report('Bid and ask refresh',e)
         time.sleep(6)
+
+def funding(sim):
+    """Charge or credit settled funding on paper trades, including after downtime."""
+    while True:
+        with LOCK:
+            due=sim.funding_due(now())
+        for key,coin,start in due:
+            try:
+                stamp=now()
+                rows=request_data('v1/fundingRate?'+urlencode(dict(
+                    symbol=coin+'USDT',startTime=start+1,endTime=stamp,limit=1000)))
+                with LOCK:
+                    sim.settle(key,start,rows,stamp)
+            except Exception as e:
+                report('Funding '+coin,e)
+            time.sleep(.7)
+        time.sleep(30)

@@ -135,10 +135,14 @@ def candidates(slots, prices, coins):
 
 class Replay(Simulator):
     """Isolated fill ledger. No live worker, files or connections."""
+    def friction(self, coin, stamp, stop=False):
+        return 0  # Reports include fees only, so they stay comparable with the baseline.
+
     def __init__(self, signal):
         self.account = fresh_account()
         self.open_trade(signal, 1000, 'Replay', signal['hour'])
         self.p = self.account['positions'][0]
+        del self.p['funded']
         self.p.update(minute_checks=0, ties=0)
 
     def targets(self, price, t):

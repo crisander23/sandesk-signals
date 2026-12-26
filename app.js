@@ -316,7 +316,12 @@ function position(p) {
     fmt(p.size) +
     " USDT · Fees paid " +
     fmt(p.fees, 4) +
-    " USDT</div>" +
+    " · Spread and slippage " +
+    fmt(p.costs || 0, 4) +
+    " · Funding " +
+    (p.funding < 0 ? "received " : "paid ") +
+    fmt(Math.abs(p.funding || 0), 4) +
+    "</div>" +
     [...p.tp, p.stop]
       .map(
         (x, i) =>
@@ -516,7 +521,7 @@ function form(title, body, action, label, amount) {
           amount +
           '" required></label><small style="margin-top:6px">' +
           fmt(state.free) +
-          " USDT free · 1× · 0.05% per fill</small>"
+          " USDT free · 1× · 0.05% fee per fill plus trading costs</small>"
         : "") +
       '<p id="error" role="alert" class="red"></p><button type="submit" class="primary">' +
       label +
@@ -577,7 +582,7 @@ document.addEventListener("click", async (e) => {
         <p>The score weighs trend separation (40), directional movement (30), recent trading activity (15) and turnover (15). Only the top three scoring at least 70/100 can appear. This score is not a win probability.</p>
         <p>Live entries must be within two average true ranges (ATR) of the faster hourly average with a spread of at most 0.10%. Quotes expire after 15 seconds. The small chart shows the last 36 hourly closes and latest price.</p>
         <p>Levels update until entry. The stop is 1.5 ATR away. The five targets are 1, 1.5, 2, 2.5 and 3 times that distance. Each closes 20%. The stop exits the remainder at the observed price.</p>
-        <p>The account starts at 10,000 virtual USDT. Percentages are gross moves at 1×. Account results include 0.05% per fill. Funding and slippage are omitted. Data gaps can miss crossings. TradingView supplies charts only.</p>
+        <p>The account starts at 10,000 virtual USDT. Percentages are gross moves at 1×. Account results include a 0.05% fee, half the live spread and assumed slippage on each fill (0.03%, or 0.10% on stops), plus actual Binance funding. The backtest includes fees only. Data gaps can miss crossings. TradingView supplies charts only.</p>
       </div>`,
     );
   }
@@ -634,7 +639,7 @@ document.addEventListener("click", async (e) => {
         "Close " + p.coin + "/USDT?",
         '<p class="copytext">Close the remaining ' +
           (5 - p.hits) * 20 +
-          "% at the latest paper price. The current estimate before the exit fee is " +
+          "% at the latest paper price. The current estimate before exit costs is " +
           fmt(p.total) +
           " USDT including previous fills.</p>",
         { action: "close", id: p.id },

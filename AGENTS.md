@@ -37,6 +37,7 @@ The [README](README.md) documents the rules and the September–December 2026 re
 
 - Reuse `markets.analyze`, `Scanner.ranked`, `markets.levels` and the simulator’s fill accounting. If a rule changes, compare both execution paths and update the scanner cache version when cached indicators change.
 - Use finished candles only for indicators. Keep hourly replay assumptions explicit. Each target closes 20% of the original position. Count a win only after the entire position closes with positive net P&L. Keep open positions out of the denominator.
+- Live paper trades add spread, slippage and funding (`Simulator.friction`, `Simulator.settle`). `Replay.friction` returns zero so reports stay comparable with the baseline.
 - Auto-trade takes one position at a time. The independent top-ranked and top-three views allow overlapping entries. Compare like-for-like periods, costs and position sizes. Record closed count, net P&L, drawdown and win rate. Reserve a separate period to check a proposed rule before drawing conclusions.
 - Check that the Signals panel stays visible when no signal qualifies and that its values match the default report view. Test both a fresh checkout and a locally regenerated report. Check CSV exports and small screens after report UI changes.
 

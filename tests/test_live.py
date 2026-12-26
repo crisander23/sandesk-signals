@@ -100,6 +100,74 @@ class LiveTests(unittest.TestCase):
                 slots, _, _ = backtest.prepare(Data(), {'GOOD': (.01, 2, 0)}, rows[201][0], START)
                 self.assertEqual(sum(map(len, slots.values())), kept)
 
+    def test_entry_and_exit_costs(self):
+        sim = self.simulator()
+        sim.action(self.request(sim), NOW)
+        p = sim.account['positions'][0]
+        half = .01/p['entry']
+        self.assertAlmostEqual(p['costs'], 100*(half+server.SLIP))
+        self.assertAlmostEqual(p['pnl'], -100*(server.FEE+half+server.SLIP))
+        entry_cost, cash = p['costs'], sim.account['cash']
+        self.assertAlmostEqual(cash, server.INITIAL+p['pnl'])
+        sim.fill(p, p['stop'], 'Stop loss', NOW)
+        value = 100*p['stop']/p['entry']
+        self.assertAlmostEqual(p['costs']-entry_cost, value*(half+server.STOP_SLIP))
+        self.assertAlmostEqual(sim.account['cash'], server.INITIAL+p['pnl'])
+        self.assertAlmostEqual(p['pnl'], value-100-p['fees']-p['costs'])
+        sim.books = {}
+        self.assertAlmostEqual(sim.friction('GOOD', NOW), .0005+server.SLIP)
+
+    def test_replay_has_no_added_costs(self):
+        sim = backtest.Replay(dict(coin='X', entry=100, side=1, hour=HOUR, rank=1, score=80,
+                                   tp=[102, 103, 104, 105, 106], stop=98))
+        sim.fill(sim.p, 98, 'Stop loss', 2*HOUR)
+        self.assertAlmostEqual(sim.p['pnl'], -20-.5-.49)
+        self.assertFalse({'costs', 'funding', 'funded'} & sim.p.keys())
+
+    def test_funding_sign_partial_size_and_late_settlement(self):
+        def row(t, rate, mark='100'):
+            return dict(fundingTime=t, fundingRate=str(rate), markPrice=mark)
+        for side in (1, -1):
+            with self.subTest(side=side):
+                sim = server.Simulator(self.folder/f'fund{side}.json')
+                sim.open_trade(dict(coin='X', entry=100, side=side, hour=START,
+                                    tp=[100+side*n for n in (2, 3, 4, 5, 6)], stop=100-side*2), 1000, 'Auto', START+60_000)
+                p = sim.account['positions'][0]
+                self.assertEqual(sim.funding_due(START+HOUR-1), [])
+                before, t1, t2 = p['pnl'], START+HOUR, START+2*HOUR
+                due = sim.funding_due(t1+5000)
+                self.assertEqual(due, [(p['id'], 'X', START+60_000)])
+                # Not published yet: keep asking. Then charge once, even if applied twice.
+                sim.settle(p['id'], p['funded'], [], t1+5000)
+                self.assertTrue(sim.funding_due(t1+30_000))
+                start = p['funded']
+                for _ in range(2):
+                    sim.settle(p['id'], start, [row(t1, .001)], t1+30_000)
+                self.assertAlmostEqual(p['funding'], side*1.0)
+                self.assertAlmostEqual(p['pnl'], before-side*1.0)
+                self.assertEqual(sim.funding_due(t1+HOUR//2), [])
+                # One target filled, then closed just after the next settlement.
+                sim.fill(p, p['tp'][0], 'TP 1', t1+60_000)
+                sim.fill(p, 100, 'Manual close', t2+10_000)
+                self.assertEqual(sim.account['positions'], [])
+                self.assertTrue(sim.funding_due(t2+20_000))
+                sim.settle(p['id'], p['funded'], [row(t2, .001, ''), row(t2+HOUR, .001)], t2+HOUR+5000)
+                self.assertAlmostEqual(p['funding'], side*1.8)
+                self.assertAlmostEqual(sim.account['cash'], server.INITIAL+p['pnl'])
+                self.assertEqual(sim.funding_due(t2+9*HOUR), [])
+
+    def test_existing_open_trade_upgrades(self):
+        old = server.fresh_account()
+        old['positions'] = [dict(coin='X', d=2, side=-1, hour=START, entry=100, tp=[98, 97, 96, 95, 94], stop=102,
+                                 size=1000, source='Auto', hits=0, opened=START+5, id='old', pnl=-.5, fills=[], fees=.5)]
+        old['history'] = [dict(old['positions'][0], id='past', closed=START+3*HOUR, reason='Stop loss')]
+        path = self.folder/'old.json'
+        path.write_text(json.dumps(old))
+        sim = server.Simulator(path)
+        self.assertEqual(sim.funding_due(START+HOUR), [('old', 'X', START+5)])
+        sim.fill(sim.account['positions'][0], 102, 'Stop loss', START+HOUR)
+        self.assertGreater(sim.account['history'][0]['costs'], 0)
+
     def test_missing_latest_candle_still_retries(self):
         with self.assertRaises(ValueError):
             analyze(candles()[:-1], START)

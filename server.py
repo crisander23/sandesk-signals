@@ -9,8 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
-from markets import HOUR, now
-from live import Scanner, LOCK, report, scan, poll, stream, spreads
+from markets import HOUR, MAX_SPREAD, now
+from live import Scanner, LOCK, report, scan, poll, stream, spreads, funding
 from screens import chart_worker
 from reports import current_report
 
@@ -20,6 +20,11 @@ HOST = "127.0.0.1"
 PORT = 8765
 URL = f"http://{HOST}:{PORT}"
 FEE = 0.0005
+# Assumed slippage beyond half the live spread, as a share of the filled value.
+SLIP = 0.0003
+STOP_SLIP = 0.0010
+# Binance can publish a funding settlement a little late. Keep checking this long.
+FUNDING_LAG = 600_000
 INITIAL = 10000
 
 def fresh_account():
@@ -32,6 +37,8 @@ class Simulator(Scanner):
         self.account = json.loads(file.read_text()) if file.exists() else fresh_account()
         self.started = now()
         self.saved = json.dumps(self.account)
+        for p in self.account['positions']:
+            p.setdefault('funded', p['opened'])
         self.storage_error = False
 
     def save(self):
@@ -51,24 +58,39 @@ class Simulator(Scanner):
         a = self.account
         return a['cash'] - sum(p['size'] * (5-p['hits'])/5 for p in a['positions'])
 
+    def friction(self, coin, stamp, stop=False):
+        """Half the live spread plus assumed slippage. Falls back to the widest entry spread."""
+        bid, ask, ts = self.books.get(coin,(0,0,0))
+        fresh = -2000 <= stamp-ts <= 20000 and 0 < bid <= ask
+        half = (ask-bid)/(ask+bid) if fresh else MAX_SPREAD/2
+        return min(half,.01) + (STOP_SLIP if stop else SLIP)
+
+    def charge(self, p, cost):
+        if cost:
+            p['costs'] = p.get('costs',0) + cost
+
     def open_trade(self, s, size, source, stamp):
         if type(size) not in (int,float) or not 10 <= size <= INITIAL:
             raise ValueError('Choose a size between 10 and 10,000 USDT.')
         if any(p['coin']==s['coin'] for p in self.account['positions']):
             raise ValueError('There is already a trade open for this coin.')
-        if self.available() < size*(1+FEE):
-            raise ValueError('Insufficient free paper balance including fees.')
+        cost = size*self.friction(s['coin'],stamp)
         fee = size*FEE
+        if self.available() < size+fee+cost:
+            raise ValueError('Insufficient free paper balance including costs.')
         p = {k:v for k,v in s.items() if k not in ('series','time')}
         p.update(size=size, source=source, hits=0, opened=stamp, id=f"{stamp}-{s['coin']}",
-                 pnl=-fee, fills=[], fees=fee)
+                 pnl=-fee-cost, fills=[], fees=fee, funded=stamp)
+        self.charge(p,cost)
         self.account['positions'].insert(0,p)
-        self.account['cash'] -= fee
+        self.account['cash'] -= fee+cost
 
     def fill(self,p,price,reason,stamp):
         units = p['size']/p['entry'] * (1 if reason.startswith('TP') else 5-p['hits'])/5
         fee = units*price*FEE
-        profit = units*(price-p['entry'])*p['side'] - fee
+        cost = units*price*self.friction(p['coin'],stamp,reason=='Stop loss')
+        profit = units*(price-p['entry'])*p['side'] - fee - cost
+        self.charge(p,cost)
         p['fees'] += fee
         p['pnl'] += profit
         self.account['cash'] += profit
@@ -80,6 +102,31 @@ class Simulator(Scanner):
         p.update(closed=stamp, reason=reason)
         self.account['positions'].remove(p)
         self.account['history'].insert(0,p)
+
+    def funding_due(self,stamp):
+        """Trades held through an hour mark whose funding is not settled yet."""
+        a = self.account
+        return [(p['id'],p['coin'],p['funded']) for p in a['positions']+a['history']
+                if 'funded' in p and min(stamp,p.get('closed',stamp))//HOUR*HOUR > p['funded']]
+
+    def settle(self,key,start,rows,stamp):
+        """Apply Binance funding published after start. A closed trade can still owe its last one."""
+        a = self.account
+        p = next((p for p in a['positions']+a['history'] if p['id']==key),None)
+        if not p or p['funded'] != start:
+            return
+        paid, done = 0, start if len(rows)>=1000 else max(start,stamp-FUNDING_LAG)
+        for r in rows:
+            t = int(r['fundingTime'])
+            done = max(done,t)
+            if start < t <= p.get('closed',stamp):
+                left = 5 - sum(f['reason'].startswith('TP') and f['time']<t for f in p['fills'])
+                price = float(r.get('markPrice') or 0) or p['entry']
+                paid += float(r['fundingRate'])*p['side']*p['size']/p['entry']*left/5*price
+        p['funded'] = done
+        p['funding'] = p.get('funding',0) + paid
+        p['pnl'] -= paid
+        a['cash'] -= paid
 
     def tick(self,stamp):
         a = self.account
@@ -141,8 +188,8 @@ class Simulator(Scanner):
             self.fill(p,price,'Manual close',stamp)
         elif action=='enable':
             size = req.get('size')
-            if type(size) not in (int,float) or not 10 <= size <= INITIAL or size*(1+FEE)>self.available():
-                raise ValueError('Choose at least 10 USDT within the free balance including fees.')
+            if type(size) not in (int,float) or not 10 <= size <= INITIAL or size*(1+FEE+MAX_SPREAD/2+SLIP)>self.available():
+                raise ValueError('Choose at least 10 USDT within the free balance including costs.')
             a.update(auto=True,size=size)
             self.tick(stamp)
         elif action=='disable':
@@ -248,7 +295,7 @@ if __name__=='__main__':
         sys.exit()
     sim=Simulator(FILE)
     threading.Thread(target=chart_worker,args=(sim,LOCK),daemon=True).start()
-    for fn in (stream,poll,spreads,scan):
+    for fn in (stream,poll,spreads,scan,funding):
         threading.Thread(target=fn,args=(sim,),daemon=True).start()
     print(f'Pulse paper trading at {URL}\nKeep this window open for price checks and simulated trades. Ctrl+C to stop.',flush=True)
     if '--no-browser' not in sys.argv:
