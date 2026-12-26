@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#090c11" />
+  <title>Pulse · Futures signals</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/board.css" />
+  <script defer src="/lightweight-charts.js"></script>
+  <script defer src="/board.js"></script>
+  <script defer src="/app.js"></script>
+  <header>
+    <div class="bar">
+      <a class="brand" href="#screens"
+        ><svg viewBox="0 0 36 36" width="34" height="34" fill="none">
+          <rect x="1" y="1" width="34" height="34" rx="10" fill="currentColor" />
+          <path
+            d="M6 19H12L16 9L20 27L24 16L26 19H30"
+            stroke="#071713"
+            stroke-width="2.8"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          /></svg
+        ><b>Pulse</b></a
+      >
+      <nav>
+        <a href="#screens" id="screens">Multi-view</a><a href="#signals" id="signals">Signals</a
+        ><a href="#trades" id="trades">Paper trades<span id="badge"></span></a>
+      </nav>
+      <a class="wallet" href="#trades"
+        ><span class="icon" data-i="wallet"></span
+        ><span><small>Paper equity</small><strong id="balance">— USDT</strong></span></a
+      >
+    </div>
+  </header>
+  <main>
+    <div id="warning" role="alert" hidden></div>
+    <div class="heading">
+      <div>
+        <div class="line">
+          <h1 id="title">Futures signals</h1>
+          <button aria-label="How signals work" title="How signals work" class="bare" data-act="help">
+            <span data-i="info"></span>
+          </button>
+        </div>
+        <div class="sub" id="source">Connecting to Binance…</div>
+      </div>
+      <button class="auto" role="switch" aria-checked="false" data-act="auto">Auto-trade <i></i></button>
+    </div>
+    <div id="content"></div>
+    <section id="board" aria-label="Live coin screens" hidden></section>
+    <footer>
+      Paper trading only <span>·</span> Experimental signals <span>·</span> No real orders
+      <div class="credits">
+        <a href="https://www.tradingview.com/" target="_blank" rel="noopener"
+          >TradingView Lightweight Charts™</a
+        >
+        <a href="/THIRD-PARTY.txt" target="_blank" rel="noopener">Copyright (с) 2025 TradingView, Inc.</a>
+      </div>
+    </footer>
+  </main>
+  <dialog><div id="modal"></div></dialog>
+  <div id="toast" role="status" hidden></div>
+</html>
