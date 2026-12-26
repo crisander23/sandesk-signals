@@ -574,7 +574,7 @@ document.addEventListener("click", async (e) => {
         </div>
         <p>Pulse checks listings every five minutes and recalculates trends after each hourly close. Each coin needs 100 closed hours and 10 million USDT in turnover over the last 24 closed hours.</p>
         <p>Long requires the close above a rising 20-hour EMA above the 50-hour EMA, plus a bullish 8/21 EMA trend on the 4-hour chart. Short reverses those tests.</p>
-        <p>The score weighs trend separation (40), directional movement (30), recent trading activity (15) and turnover (15). Only the top three scoring at least 50/100 can appear. This score is not a win probability.</p>
+        <p>The score weighs trend separation (40), directional movement (30), recent trading activity (15) and turnover (15). Only the top three scoring at least 70/100 can appear. This score is not a win probability.</p>
         <p>Live entries must be within two average true ranges (ATR) of the faster hourly average with a spread of at most 0.10%. Quotes expire after 15 seconds. The small chart shows the last 36 hourly closes and latest price.</p>
         <p>Levels update until entry. The stop is 1.5 ATR away. The five targets are 1, 1.5, 2, 2.5 and 3 times that distance. Each closes 20%. The stop exits the remainder at the observed price.</p>
         <p>The account starts at 10,000 virtual USDT. Percentages are gross moves at 1×. Account results include 0.05% per fill. Funding and slippage are omitted. Data gaps can miss crossings. TradingView supplies charts only.</p>

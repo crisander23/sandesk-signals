@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 import live
-from markets import HOUR, analyze
+import backtest
+from markets import HOUR, MIN_SCORE, analyze
 import server
 
 NOW = 1000*HOUR + 60_000
@@ -74,6 +75,30 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(sim.failures, 0)
         sim.action(dict(action='enable', size=1000), NOW)
         self.assertEqual([p['coin'] for p in sim.account['positions']], ['GOOD'])
+
+    def test_score_cutoff_blocks_signals_and_auto_trade(self):
+        self.assertEqual(MIN_SCORE, 70)
+        sim = self.simulator()
+        sim.trends['GOOD']['score'] = 70
+        sim.trends['ODD']['score'] = 69.99
+        signals, counts = sim.ranked(NOW)
+        self.assertEqual([s['coin'] for s in signals], ['GOOD'])
+        self.assertEqual(counts['strength'], 1)
+        sim.trends['GOOD']['score'] = 69.99
+        sim.action(dict(action='enable', size=1000), NOW)
+        self.assertEqual(sim.account['positions'], [])
+
+    def test_replay_uses_the_same_cutoff(self):
+        rows = candles(202)
+        class Data:
+            def load(self, coin, end, count):
+                return [list(r) for r in rows]
+        result = analyze(rows[1:201], rows[201][0])
+        for score, kept in ((69.99, 0), (70, 1)):
+            with self.subTest(score=score), patch.object(
+                    backtest.m, 'analyze', return_value={**result, 'reason': None, 'score': score}), patch('builtins.print'):
+                slots, _, _ = backtest.prepare(Data(), {'GOOD': (.01, 2, 0)}, rows[201][0], START)
+                self.assertEqual(sum(map(len, slots.values())), kept)
 
     def test_missing_latest_candle_still_retries(self):
         with self.assertRaises(ValueError):

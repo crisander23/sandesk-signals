@@ -6,7 +6,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from markets import HOUR, MAX_SPREAD, QUOTE_AGE, WS, analyze, bars, levels, now, request_data, universe
+from markets import HOUR, MAX_SPREAD, MIN_SCORE, QUOTE_AGE, WS, analyze, bars, levels, now, request_data, universe
 from screens import Board
 
 try:
@@ -60,7 +60,7 @@ class Scanner:
             if row['reason']:
                 counts[row['reason']]+=1
                 continue
-            if row['score']<50:
+            if row['score']<MIN_SCORE:
                 counts['strength']+=1
                 continue
             entry=self.quote(coin,stamp)

@@ -13,6 +13,7 @@ VOLUME_FLOOR = 10_000_000
 MAX_SPREAD = 0.001
 QUOTE_AGE = 15_000
 MIN_BARS = 100
+MIN_SCORE = 70  # Shared by the live scanner and the replay.
 REST = 'https://fapi.binance.com/fapi/'
 WS = 'wss://fstream.binance.com/market/ws/!miniTicker@arr'
 _gate = threading.Lock()

@@ -109,7 +109,7 @@ def prepare(data, coins, start, end):
             if t-window[0][0] != len(window)*H:
                 continue
             result = m.analyze(window, t)
-            if not result['reason'] and result['score'] >= 50:
+            if not result['reason'] and result['score'] >= m.MIN_SCORE:
                 slots[t][coin] = result
         if number % 100 == 0:
             print('Analyzed', number, 'markets', flush=True)
