@@ -2,6 +2,8 @@
 
 Double-click **Start.cmd** to open [Pulse](http://127.0.0.1:8765/). Keep the local server running and your PC awake. Python 3.10+ and an internet connection are needed. For WebSocket streaming on a new computer run `python -m pip install -r requirements.txt` from this folder. Pulse can also run using only Python with periodic public price snapshots. No exchange credentials are required.
 
+See [AGENTS.md](AGENTS.md) for the contributor guide, architecture, test commands and baseline comparison notes.
+
 ## Choose your screens
 
 Open [Multi-view](http://127.0.0.1:8765/#screens) and select **2**, **4**, **6** or **9** charts. You can also add and remove charts one at a time. The browser remembers your choices on this device.
@@ -12,6 +14,18 @@ Open [Multi-view](http://127.0.0.1:8765/#screens) and select **2**, **4**, **6**
 - All active coin pairs can be watched. A **No signal** label means the coin is outside the current top setups. Selecting a coin or interval leaves the hourly scanner and automatic trading rules unchanged.
 
 TradingView's own Paper Trading account and the Pulse simulator have separate balances, positions and order histories. Orders do not sync between them.
+
+## Backtest the scanner
+
+On [Signals](http://127.0.0.1:8765/#signals), **Auto-trade backtest** shows the historical win rate, closed trades and net USDT across the strategy. Choose **View report** to filter by coin or direction, view the performance chart and export trades. The same report is available from **Paper trades**.
+
+The [bundled baseline report](reports/baseline.html) opens in a browser after download. It covers 515 contracts from September 27 to December 26, 2026 at 06:00 UTC. Auto-trade finished 104 trades with 29 wins, 75 losses and one additional position still open. The win rate was **27.9%**, net closed P&L was **−509.84 USDT** and maximum drawdown on closed trades was **1,226.81 USDT**. This is historical performance across all coins. It does not estimate the probability of success for the selected coin.
+
+Run **Backtest.cmd** on Windows or `python -B backtest.py --days 90 --open`. Choose 1–365 days. The default covers 90 days ending at the latest completed UTC hour. Allow several minutes for the first download. Public candle data is cached in `.backtest-cache`, which can be removed between runs. A successful run replaces the local `backtest-report.html` and updates both pages automatically. Removing that local file restores the bundled baseline. The replay runs separately from your account.
+
+**Auto-trade** takes rank 1 when flat at the hour boundary. The two other views test each qualifying hourly entry independently, including repeat and overlapping signals. A win means positive net P&L on a fully closed position after fees. Open trades stay out of the win rate. Choose a direction or coin to inspect a subset of the original simulation. **Download CSV** exports the filtered trades with all five targets.
+
+The replay uses current listings and tick sizes, which introduces survivorship bias. It checks completed hourly history, enters at the next hourly open, and uses candle extremes for exits. When both sides are touched in a candle it checks one-minute data and assumes stop first for unresolved ties. Historical spreads, live scan timing, funding, slippage beyond opening gaps and latency are omitted. Results describe a simulation and can differ from live paper performance.
 
 ## Live prices
 

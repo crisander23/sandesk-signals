@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse · Signal backtest</title>
+<style>
+:root{color-scheme:dark;--line:#29313b;--panel:#131921;--green:#64edbd;--red:#ff8698;--muted:#a6b4c6}
+*{box-sizing:border-box}
+body{background:#090d12;color:#f1f6fc;font:15px/1.5 'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums;margin:0}
+main{max-width:1184px;padding:30px 28px;margin:auto}
+header,.row,.item{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:19px;margin-bottom:23px}
+header b{font-size:23px;letter-spacing:-.8px}
+header svg{vertical-align:-7px;margin-right:9px}
+small,p,.note,th,summary{color:var(--muted);font-size:14px}
+h1,h2,p{margin:0}h1{font-size:31px;letter-spacing:-1px}h2{font-size:17px}
+button,select,input{font:inherit;font-size:14px;padding:9px 13px;border:1px solid #384657;background:#19212b;border-radius:9px;color:inherit;max-width:100%}
+button,select,summary{cursor:pointer}button:hover,select:hover{border-color:var(--green)}button:disabled{opacity:.4}
+select#mode{font-weight:600;color:var(--green)}
+a,.up{color:var(--green)}.down{color:var(--red)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:19px 0 14px}
+.grid>div,.box,details{padding:19px 21px;border-radius:15px;border:1px solid var(--line);background:var(--panel);min-width:0}
+strong{font-size:29px;display:block;letter-spacing:-.8px;margin:2px 0}
+.split{display:grid;grid-template-columns:1.9fr 1fr;gap:14px}
+canvas{width:100%;display:block;height:205px;margin-top:10px}
+.meter{display:grid;grid-template-columns:40px 1fr 61px;align-items:center;gap:8px;margin-top:15px;font-size:14px}
+.meter>div{background:#252f3d;border-radius:6px;overflow:hidden}
+i{display:block;height:8px;background:var(--green);border-radius:6px}
+.meter b{text-align:right}
+details,.ledger{margin-top:14px}details p{max-width:100ch;margin-top:12px}
+summary{font-weight:600;color:#dae6f4}
+.scroll{overflow:auto;margin:15px -4px}
+table{border-collapse:collapse;white-space:nowrap;width:100%;font-size:14px}
+th,td{text-align:right;padding:11px 7px;border-bottom:1px solid var(--line)}
+th{font-weight:500}td:nth-child(-n+3),th:nth-child(-n+3){text-align:left}
+#coin{width:135px}.note{margin-top:9px}
+@media(max-width:850px){.grid{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}main{padding:16px}.box,.grid>div,details{padding:13px}strong{font-size:23px}.grid{gap:9px}small{font-size:13px}}
+</style>
+<main>
+<header><b><svg width="30" height="30" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#64edbd"/><path d="M6 19h6l4-11 5 20 4-12 2 3h4" fill="none" stroke="#061a14" stroke-width="2.8" stroke-linejoin="round"/></svg>Pulse</b><small>Historical simulation · Binance USDT perpetuals</small></header>
+<div class="row"><div><h1>Signal backtest</h1><p id="period"></p></div>
+<div class="item">
+<select id="mode" aria-label="Simulation">
+<option value="auto">Auto-trade</option><option value="first">Rank 1 every hour</option><option value="all">All top 3 signals</option>
+</select>
+<select id="side" aria-label="Direction"><option value="0">Both sides</option><option value="1">Long</option><option value="-1">Short</option></select>
+<select id="coin" aria-label="Coin"><option value="">All coins</option></select>
+</div></div>
+<p class="note" id="model"></p>
+<div class="grid" id="metrics"></div>
+<div class="split">
+<section class="box"><div class="row"><h2>Cumulative net P&amp;L</h2><small>Closed trades · USDT</small></div><canvas id="chart" role="img" aria-label="Cumulative profit after fees in order of exit"></canvas></section>
+<section class="box"><h2>Targets reached</h2><p>Share of closed trades</p><div id="targets"></div></section></div>
+<section class="box ledger" id="periods">
+<h2>Performance by exit date</h2>
+<p>Positions carry across periods. Each trade counts once, when it closes. All boundaries are in UTC.</p>
+<div class="scroll"><table><thead><tr><th>From</th><th>Until</th><th>Closed</th><th>Wins</th><th>Win rate</th><th>Net USDT</th></tr></thead><tbody id="chunks"></tbody></table></div>
+</section>
+<details><summary>Simulation rules and limitations</summary>
+<p id="coverage"></p>
+<p>Pulse recalculates the live hourly filters and ranks using up to 200 finished candles and completed four-hour bars. The next hour’s opening price sets entry and checks distance from the EMA. Decisions occur once per hour. Live scanning and entries can happen later or between hourly snapshots.</p>
+<p>Each position uses 1,000 USDT at 1× with a 0.05% fee per fill. A fixed stop sits 1.5 ATR from entry. Each of five targets sells or covers 20% at 1, 1.5, 2, 2.5 and 3 times that risk. A stop closes the remaining size at the stop or a worse opening price on a gap. If both sides are touched, one-minute candles resolve the order where possible. Remaining ties favor the stop. Exit times identify the hour or minute containing a fill.</p>
+<p id="checks"></p>
+<p>A win requires positive total P&amp;L after all fills and fees. A partial target can still end in a loss. Open positions are excluded from closed metrics. Drawdown measures the largest decline from a prior peak of cumulative closed P&amp;L. Profit factor divides gross winning results by absolute losing results after fees.</p>
+<p>Historical candles lack bid, ask and feed health, so live spread and freshness checks are skipped. Funding, market impact, latency and additional slippage are excluded. Past results do not establish a future win rate. <a href="https://developers.binance.com/en/docs/products/derivatives-trading-usds-futures/market-data/rest-api/Kline-Candlestick-Data">Binance candle data</a></p>
+</details>
+<section class="box ledger">
+<div class="row"><h2>Trade log</h2><button id="export">Download CSV</button></div>
+<div class="scroll"><table><thead><tr><th>Entry UTC</th><th>Coin</th><th>Side</th><th>Rank</th><th>Entry</th><th>Stop</th><th>TPs hit</th><th>Exit</th><th>Net USDT</th></tr></thead><tbody id="trades"></tbody></table></div>
+<div class="row"><small id="count"></small><div class="item"><button id="prev">Previous</button><button id="next">Next</button></div></div>
+</section>
+</main>
+<script id="data" type="application/json">__PULSE_DATA__</script>
+<script>
+const $ = s => document.querySelector(s), data=JSON.parse($('#data').textContent);
+const fmt=(x,n=2)=>x.toLocaleString('en-US',{minimumFractionDigits:n,maximumFractionDigits:n}), pct=(n,d)=>d?fmt(n/d*100,1)+'%':'—';
+const date=t=>new Date(t).toISOString().slice(0,16).replace('T',' ');
+const sum=arr=>arr.reduce((v,p)=>v+p.pnl,0), tone=v=>v>0?'up':v<0?'down':'';
+let rows=[],page=0,curve=[];
+$('#period').textContent=data.days+' days · '+date(data.start)+' – '+date(data.end)+' UTC';
+$('#coverage').textContent=data.markets+' currently active contracts at current tick sizes. Delisted markets are absent, which may bias results. Newly listed contracts need 100 complete hours. Missing market hours after listing: '+data.missing+'.';
+function update(reset=false){
+ const mode=$('#mode').value,side=Number($('#side').value);
+ const group=data.records.filter(p=>(mode==='auto'?p.auto:mode==='first'?p.rank===1:true)&&(!side||p.side===side));
+ const chooser=$('#coin'), old=chooser.value;
+ if(reset){
+   chooser.replaceChildren(new Option('All coins',''));
+   for(const c of [...new Set(group.map(p=>p.coin))].sort()) chooser.add(new Option(c,c));
+   if([...chooser.options].some(o=>o.value===old))chooser.value=old;
+ }
+ rows=group.filter(p=>!chooser.value||p.coin===chooser.value);
+ const closed=rows.filter(p=>p.closed).sort((a,b)=>a.closed-b.closed);
+ const n=closed.length,wins=closed.filter(p=>p.pnl>0),loss=closed.filter(p=>p.pnl<0);
+ $('#model').textContent=(mode==='auto'?'One position at a time. Starts with 10,000 USDT and takes rank 1 when flat.':'Independent hourly entries can overlap or repeat. Combined P&L assumes sufficient capital.')+' Filters select existing trades. Each trade uses 1,000 USDT.';
+ const card=(name,note,value,c='')=>'<div><small>'+name+'</small><strong class="'+c+'">'+value+'</strong><small>'+note+'</small></div>';
+ curve=[[data.start,0]];
+ let peak=0,v=0,dd=0;
+ for(const p of closed){v+=p.pnl;peak=Math.max(v,peak);dd=Math.max(dd,peak-v);curve.push([p.closed,v])}
+ curve.push([data.end,v]);
+ $('#metrics').innerHTML=card('Win rate',wins.length+' wins · '+loss.length+' losses'+(n>wins.length+loss.length?' · '+(n-wins.length-loss.length)+' flat':''),pct(wins.length,n))+
+ card('Closed trades',(rows.length-n)+' open at end',fmt(n,0))+
+ card('Net P&L · USDT',fmt(closed.reduce((s,p)=>s+p.fees,0))+' in fees included',n?fmt(v):'—',tone(v))+
+ card('Profit factor',fmt(dd)+' USDT max drawdown',loss.length?fmt(sum(wins)/-sum(loss)):wins.length?'∞':'—');
+ $('#targets').innerHTML=[1,2,3,4,5].map(k=>{const count=closed.filter(p=>p.hits>=k).length;return '<div class="meter"><span>TP '+k+'</span><div><i style="width:'+(n?count/n*100:0)+'%"></i></div><b>'+pct(count,n)+'</b></div>'}).join('');
+ $('#checks').textContent=rows.reduce((v,p)=>v+p.minute_checks,0)+' trades checked at one-minute resolution. '+rows.reduce((v,p)=>v+p.ties,0)+' unresolved ties counted stop first.';
+ const step=30*86400000;
+ $('#periods').hidden=data.days<=30;
+ $('#chunks').replaceChildren();
+ for(let from=data.start;from<data.end;from+=step){
+   const until=Math.min(from+step,data.end), part=closed.filter(p=>p.closed>=from&&p.closed<until);
+   const won=part.filter(p=>p.pnl>0).length,value=sum(part);
+   const tr=$('#chunks').insertRow();
+   for(const field of [date(from),date(until),fmt(part.length,0),fmt(won,0),pct(won,part.length)])tr.insertCell().textContent=field;
+   const net=tr.insertCell();net.textContent=part.length?fmt(value):'—';net.className=tone(value);
+ }
+ rows.reverse();page=0;draw();table();
+}
+function draw(){
+ const el=$('#chart'),c=el.getContext('2d'), w=el.clientWidth,h=el.clientHeight,r=devicePixelRatio||1;
+ el.width=w*r;el.height=h*r;c.scale(r,r);c.font='12px Segoe UI, sans-serif';
+ const vals=curve.map(p=>p[1]),lo=Math.min(...vals),hi=Math.max(...vals),range=hi-lo||1;
+ const x=t=>64+(t-data.start)/(data.end-data.start)*(w-71),y=v=>17+(hi-v)/range*(h-53);
+ c.fillStyle='#9eafc0';c.textAlign='right';
+ for(let i=0;i<=4;i++){const v=hi-range*i/4;c.fillText(fmt(v,range<5?2:0),56,y(v)+4);c.fillStyle='#29313b';c.fillRect(64,y(v),w-68,1);c.fillStyle='#9eafc0'}
+ c.fillStyle='#617083';c.fillRect(64,y(0),w-68,1);
+ for(let i=0;i<=2;i++){const t=data.start+(data.end-data.start)*i/2;c.textAlign=['left','center','right'][i];c.fillStyle='#9eafc0';c.fillText(date(t).slice(5,10),x(t),h-6)}
+ if(curve.length===2)return;
+ c.beginPath();c.moveTo(64,y(0));let last=0;
+ for(const [t,v] of curve){c.lineTo(x(t),y(last));c.lineTo(x(t),y(v));last=v}
+ c.strokeStyle=last>=0?'#64edbd':'#ff8698';c.lineWidth=1.8;c.stroke();
+}
+function table(){
+ const a=page*20,items=rows.slice(a,a+20);
+ $('#trades').innerHTML=items.map(p=>'<tr><td>'+date(p.hour)+'</td><td><b>'+p.coin+'</b></td><td class="'+tone(p.side)+'">'+(p.side===1?'Long':'Short')+'</td><td>'+p.rank+'</td><td>'+fmt(p.entry,p.d)+'</td><td>'+fmt(p.stop,p.d)+'</td><td>'+p.hits+'/5</td><td>'+(p.reason||'Open')+'</td><td class="'+(p.closed?tone(p.pnl):'')+'">'+(p.closed?fmt(p.pnl):'—')+'</td></tr>').join('');
+ $('#count').textContent=rows.length?(a+1)+'–'+(a+items.length)+' of '+rows.length:'No trades in this selection';
+ $('#prev').disabled=!page;$('#next').disabled=a+items.length>=rows.length;
+}
+$('#prev').onclick=()=>{page--;table()};$('#next').onclick=()=>{page++;table()};
+$('#mode').onchange=$('#side').onchange=()=>update(true);$('#coin').onchange=()=>update();
+$('#export').onclick=()=>{
+ const lines=['Entry UTC,Coin,Direction,Rank,Auto,Score,Entry,Stop,TP1,TP2,TP3,TP4,TP5,Targets hit,Exit bar UTC,Reason,Last fill,Fees,Closed net USDT,Open marked net USDT'];
+ for(const p of rows)lines.push([date(p.hour),p.coin,p.side===1?'Long':'Short',p.rank,p.auto,p.score,p.entry,p.stop,...p.tp,p.hits,p.closed?date(p.closed):'',p.reason||'Open',p.fills.at(-1)?.price,p.fees,p.closed?p.pnl:'',p.marked].join(','));
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv'}));link.download='Pulse-'+$('#mode').value+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+};
+window.addEventListener('resize',draw);update(true);
+</script>
+</html>

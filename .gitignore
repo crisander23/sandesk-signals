@@ -3,6 +3,9 @@
 /paper-account.tmp
 /.scan-cache.json
 /.scan-cache.tmp
+/.backtest-cache/
+/backtest-report.html
+/backtest-report.tmp
 
 # Local Python environment and machine settings
 __pycache__/

@@ -11,6 +11,7 @@ from urllib.parse import urlsplit, parse_qs
 from markets import HOUR, now
 from live import Scanner, LOCK, scan, poll, stream, spreads
 from screens import chart_worker
+from reports import current_report
 
 ROOT = Path(__file__).resolve().parent
 FILE = ROOT / "paper-account.json"
@@ -144,11 +145,13 @@ class Simulator(Scanner):
                 equity+=change
             positions.append(dict(p, price=quote, total=p['pnl']+change if quote else None))
         status=self.snapshot(stamp)
+        _, summary = current_report()
         if self.storage_error:
             status['error']='Unable to save account. Check write access.'
         return dict(**status, positions=positions,history=a['history'][:100], cash=a['cash'],
                     free=self.available(), auto=a['auto'],size=a['size'], lastAuto=a['lastAuto'],
-                    equity=equity if all(p['price'] for p in positions) else None)
+                    equity=equity if all(p['price'] for p in positions) else None,
+                    backtest=summary is not None, backtestSummary=summary)
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):
@@ -184,6 +187,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(json.dumps(payload,allow_nan=False,separators=(',',':')).encode())
             except ValueError:
                 self.send(b'{"error":"Invalid screen request"}',status=400)
+        elif path.path=='/backtest-report.html':
+            report, _ = current_report()
+            if report is None:
+                return self.send_error(404)
+            self.send(report.read_bytes(),'text/html')
         elif path.path in ('/','/app.js','/style.css','/chart.html','/board.js','/board.css','/lightweight-charts.js','/THIRD-PARTY.txt'):
             name=path.path[1:] or 'index.html'
             self.send((ROOT/name).read_bytes(),{'html':'text/html','css':'text/css','js':'text/javascript','txt':'text/plain'}[name.split('.')[-1]])

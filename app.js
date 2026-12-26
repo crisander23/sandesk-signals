@@ -203,6 +203,30 @@ function blank(title, body, extra = "") {
     "</div>"
   );
 }
+function showBacktest(visible) {
+  const panel = $("#signal-report");
+  panel.hidden = !visible || !state;
+  if (panel.hidden) return;
+  const r = state.backtestSummary;
+  const signature = JSON.stringify(r || null);
+  if (panel.dataset.signature === signature) return;
+  panel.dataset.signature = signature;
+  if (!r) {
+    panel.innerHTML = '<small>Run Backtest.cmd to generate a historical report.</small>';
+    return;
+  }
+  const end = new Date(r.end).toLocaleDateString("en-US", {
+    month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+  });
+  const rate = r.closed ? fmt((100 * r.wins) / r.closed, 1) + "%" : "—";
+  panel.innerHTML = `
+    <div class="history-label"><b>Auto-trade backtest</b><small>${r.days} days · Ended ${end}</small></div>
+    <div><small>Win rate</small><strong>${rate}</strong></div>
+    <div><small>Closed trades</small><strong>${fmt(r.closed, 0)}</strong></div>
+    <div><small>Net USDT</small>${net(r.closed ? r.net : null)}</div>
+    <a href="/backtest-report.html" target="_blank" rel="noopener"
+       aria-label="View full backtest report in a new tab">View report ↗</a>`;
+}
 function ticket() {
   if (!state?.signals.some((s) => s.coin === selected)) selected = "";
   signal = state?.signals.find((s) => s.coin === selected) || state?.signals[0];
@@ -337,6 +361,9 @@ function trades() {
         fmt(state.size) +
         " USDT per trade · One automatic entry per hour at most.</p>"
       : "") +
+    (state.backtest
+      ? '<p class="hint"><a style="color:var(--accent)" href="/backtest-report.html" target="_blank" rel="noopener">View backtest and win rate ↗</a> · Historical simulation</p>'
+      : '<p class="hint">Run Backtest.cmd to see historical win rates here.</p>') +
     "<h3>Open trades</h3>" +
     (state.positions.map(position).join("") ||
       blank("No open trades", "Choose a signal or enable auto-trade.", button("back", "View signals"))) +
@@ -354,6 +381,7 @@ function render() {
   helpBtn.title = grid ? "How to use multi-view" : "How signals work";
   helpBtn.setAttribute("aria-label", helpBtn.title);
   $("#board").hidden = !grid;
+  showBacktest(!grid && !account);
   $("#content").hidden = grid;
   $("#screens").classList.toggle("active", grid);
   $("#signals").classList.toggle("active", !account && !grid);
