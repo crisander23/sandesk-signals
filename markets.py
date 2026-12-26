@@ -78,8 +78,11 @@ def analyze(rows, hour):
     rows = [r for r in rows if r[6] < hour]
     if len(rows) < MIN_BARS:
         return dict(hour=hour, reason='young')
-    if rows[-1][6] != hour-1 or any(b[0]-a[0]!=HOUR for a,b in zip(rows,rows[1:])):
-        raise ValueError("Missing closed candles")
+    if rows[-1][6] != hour-1:
+        raise ValueError('Latest closed candle not available yet')
+    # A hole in older history will not fill on retry. Skip the coin, as the replay does.
+    if any(b[0]-a[0]!=HOUR for a,b in zip(rows,rows[1:])):
+        return dict(hour=hour, reason='gap')
     closes = [float(r[4]) for r in rows]
     spans = [max(float(r[2]),prev) - min(float(r[3]),prev)
              for r,prev in zip(rows[1:],closes)]

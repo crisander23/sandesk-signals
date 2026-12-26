@@ -559,7 +559,7 @@ document.addEventListener("click", async (e) => {
     if (multi.active()) return multi.help();
     const f = state?.filters || {},
       n = state?.count || 0;
-    const liquid = n - (f.young || 0) - (f.invalid || 0) - (f.volume || 0);
+    const liquid = n - (f.young || 0) - (f.gap || 0) - (f.invalid || 0) - (f.volume || 0);
     const trend = liquid - (f.range || 0) - (f.trend || 0) - (f.strength || 0);
     modal(
       "How signals are ranked",

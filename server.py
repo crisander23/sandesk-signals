@@ -1,5 +1,6 @@
 """Pulse local USDT perpetual paper simulator. Reads public prices only."""
 import json
+import os
 import sys
 import threading
 import urllib.request
@@ -9,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
 from markets import HOUR, now
-from live import Scanner, LOCK, scan, poll, stream, spreads
+from live import Scanner, LOCK, report, scan, poll, stream, spreads
 from screens import chart_worker
 from reports import current_report
 
@@ -35,7 +36,7 @@ class Simulator(Scanner):
 
     def save(self):
         data = json.dumps(self.account, allow_nan=False)
-        if self.saved != data:
+        if self.saved != data or self.storage_error:
             temp = self.file.with_suffix('.tmp')
             try:
                 temp.write_text(data)
@@ -100,9 +101,25 @@ class Simulator(Scanner):
                     continue
                 a['lastAuto'] = s['hour']
                 break
-        self.save()
+        try:
+            failing = self.storage_error
+            self.save()
+        except OSError as e:
+            # Keep prices and exits running. The next tick retries the write.
+            if not failing:
+                report('Account file',e)
 
     def action(self,req,stamp):
+        before = json.dumps(self.account)
+        try:
+            self.apply(req,stamp)
+        except OSError:
+            # A change reported as failed must not appear later. Turning auto-trade off still holds.
+            if req.get('action') != 'disable':
+                self.account = json.loads(before)
+            raise
+
+    def apply(self,req,stamp):
         action = req.get('action')
         a = self.account
         if self.storage_error and action != 'disable':
@@ -153,6 +170,10 @@ class Simulator(Scanner):
                     equity=equity if all(p['price'] for p in positions) else None,
                     backtest=summary is not None, backtestSummary=summary)
 
+class Server(ThreadingHTTPServer):
+    # On Windows, address reuse lets a second instance share the port and the account file.
+    allow_reuse_address = os.name != 'nt'
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):
         pass
@@ -188,10 +209,10 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 self.send(b'{"error":"Invalid screen request"}',status=400)
         elif path.path=='/backtest-report.html':
-            report, _ = current_report()
-            if report is None:
+            page, _ = current_report()
+            if page is None:
                 return self.send_error(404)
-            self.send(report.read_bytes(),'text/html')
+            self.send(page.read_bytes(),'text/html')
         elif path.path in ('/','/app.js','/style.css','/chart.html','/board.js','/board.css','/lightweight-charts.js','/THIRD-PARTY.txt'):
             name=path.path[1:] or 'index.html'
             self.send((ROOT/name).read_bytes(),{'html':'text/html','css':'text/css','js':'text/javascript','txt':'text/plain'}[name.split('.')[-1]])
@@ -218,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     try:
-        server=ThreadingHTTPServer((HOST,PORT),Handler)
+        server=Server((HOST,PORT),Handler)
     except OSError:
         with urllib.request.urlopen(URL+'/api/state',timeout=2) as response:
             if 'signals' not in json.load(response):
